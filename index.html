@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SportMate">
+<meta name="theme-color" content="#0f5c4a">
+<title>SportMate</title>
+<link rel="apple-touch-icon" id="icon">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+body{background:#eef3f1;color:#10231e;-webkit-tap-highlight-color:transparent}
+input,select,textarea{font-size:16px;width:100%;min-width:0;border:1px solid #b9cac4;border-radius:10px;padding:10px;background:#fff}
+button{min-height:40px}button:disabled{opacity:.5}
+:focus-visible{outline:3px solid #8aa800;outline-offset:2px}
+.court{background:#0f5c4a;padding-top:calc(env(safe-area-inset-top) + 12px);border-bottom:4px solid #d8f23a}
+</style>
+<script type="importmap">{"imports":{
+"react":"https://esm.sh/react@18.3.1",
+"react-dom/client":"https://esm.sh/react-dom@18.3.1/client?external=react",
+"htm":"https://esm.sh/htm@3.1.1",
+"lucide-react":"https://esm.sh/lucide-react@0.383.0?external=react",
+"@supabase/supabase-js":"https://esm.sh/@supabase/supabase-js@2.45.4"}}</script>
+</head>
+<body>
+<div id="root"><p style="padding:40px;text-align:center">Loading SportMate…</p></div>
+<script type="module">
+import React,{useState,useEffect,useCallback} from 'react';
+import {createRoot} from 'react-dom/client';
+import htm from 'htm';
+import {RefreshCw,UserRound,Plus,X,ChevronDown,Pencil,Trash2,MapPin,LogOut} from 'lucide-react';
+import {createClient} from '@supabase/supabase-js';
+
+const html=htm.bind(React.createElement);
+const params=new URLSearchParams(location.hash.slice(1)+'&'+location.search.slice(1));
+const store=(v)=>{try{v?sessionStorage.setItem('sm-recovery','1'):sessionStorage.removeItem('sm-recovery')}catch{}};
+let recovering=params.get('type')==='recovery';
+try{recovering=recovering||sessionStorage.getItem('sm-recovery')==='1'}catch{}
+if(recovering)store(true);
+const linkError=params.get('error_description')?'That link is invalid or has expired. Tap Forgot Password? to get a new one.':'';
+const db=createClient('https://vigbviowdicghqnfcbfz.supabase.co','sb_publishable_82XQXxxO8Z-7d03GM_NVJQ_0ECoQzVK');
+let onRecovery=()=>{};
+db.auth.onAuthStateChange(event=>{if(event==='PASSWORD_RECOVERY'){recovering=true;store(true);onRecovery(true)}});
+const SPORTS=['Badminton','Table Tennis','Pickleball','Squash'];
+const LEVELS=['Beginner','Intermediate','Advanced','Competitive'];
+const COLOR={Beginner:'bg-emerald-100 text-emerald-900',Intermediate:'bg-sky-100 text-sky-900',Advanced:'bg-violet-100 text-violet-900',Competitive:'bg-rose-100 text-rose-900'};
+const DEF=Object.fromEntries(SPORTS.map(s=>[s,'Beginner']));
+const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Taipei'});
+const must=async q=>{const {data,error}=await q;if(error)throw error;return data};
+const primary='rounded-xl bg-[#0f5c4a] text-white font-semibold px-4';
+
+// Home Screen icon
+const c=document.createElement('canvas');c.width=c.height=180;
+const x=c.getContext('2d');x.fillStyle='#0f5c4a';x.fillRect(0,0,180,180);
+x.strokeStyle='#fff';x.lineWidth=5;x.strokeRect(24,24,132,132);x.beginPath();x.moveTo(24,90);x.lineTo(156,90);x.stroke();
+x.fillStyle='#d8f23a';x.beginPath();x.arc(90,90,26,0,7);x.fill();
+document.getElementById('icon').href=c.toDataURL();
+
+const Select=({value,onChange,options,label})=>html`<select aria-label=${label} value=${value} onChange=${e=>onChange(e.target.value)}>${options.map(o=>html`<option key=${o} value=${o}>${o}</option>`)}</select>`;
+const Badge=({level})=>html`<span className=${'rounded-full px-2 py-0.5 text-xs font-semibold '+(COLOR[level]||'bg-slate-100')}>${level}</span>`;
+const Skills=({skills,set})=>html`<div className="grid grid-cols-2 gap-2">${SPORTS.map(s=>html`<label key=${s} className="text-sm font-medium">${s}<${Select} value=${skills[s]} options=${LEVELS} onChange=${v=>set({...skills,[s]:v})}/></label>`)}</div>`;
+const Modal=({title,close,children})=>html`<div className="fixed inset-0 z-20 bg-black/50 flex items-end sm:items-center justify-center" role="dialog" aria-modal="true" aria-label=${title}>
+<div className="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[88dvh] overflow-y-auto" style=${{paddingBottom:'calc(env(safe-area-inset-bottom) + 16px)'}}>
+<div className="flex justify-between items-center mb-3"><h2 className="text-xl font-bold">${title}</h2><button aria-label="Close" onClick=${close}><${X}/></button></div>${children}</div></div>`;
+
+function Auth(){
+ const [up,setUp]=useState(false),[f,setF]=useState({email:'',password:'',name:''}),[skills,setSkills]=useState(DEF),[msg,setMsg]=useState(linkError),[forgot,setForgot]=useState(false),[busy,setBusy]=useState(false);
+ const field=(k,type,label)=>html`<input type=${type} required aria-label=${label} placeholder=${label} minLength=${k==='password'?6:1} value=${f[k]} onChange=${e=>setF({...f,[k]:e.target.value})}/>`;
+ async function submit(e){e.preventDefault();setBusy(true);setMsg('');
+  try{
+   const {email,password,name}=f;
+   if(forgot){await must(db.auth.resetPasswordForEmail(email.trim(),{redirectTo:window.location.origin}));setMsg('Check your email for a password reset link.');setBusy(false);return}
+   const d=await must(up?db.auth.signUp({email,password,options:{data:{display_name:name.trim(),skills},emailRedirectTo:location.origin}}):db.auth.signInWithPassword({email,password}));
+   if(up&&!d.session)setMsg('Check your email to confirm your account, then log in.');
+  }catch(err){setMsg(err.message)}
+  setBusy(false)}
+ return html`<main className="min-h-screen"><header className="court text-white px-5 pb-6"><h1 className="text-4xl font-black italic">SportMate</h1><p>Find your next game in Taipei.</p></header>
+ <form onSubmit=${submit} className="max-w-md mx-auto p-5 space-y-3">
+  ${up&&field('name','text','Display name')}${field('email','email','Email')}${!forgot&&field('password','password','Password (6+ characters)')}
+  ${!up&&!forgot&&html`<button type="button" className="block ml-auto underline text-sm" onClick=${()=>{setForgot(true);setMsg('')}}>Forgot Password?</button>`}
+  ${up&&html`<p className="font-bold">Your level in each sport</p><${Skills} skills=${skills} set=${setSkills}/>`}
+  <p role="status" className="text-sm text-rose-700">${msg}</p>
+  <button disabled=${busy} className=${primary+' w-full'}>${forgot?'Send reset link':up?'Sign up':'Log in'}</button>
+  <button type="button" className="w-full underline" onClick=${()=>{forgot?setForgot(false):setUp(!up);setMsg('')}}>${forgot?'Back to log in':up?'I already have an account':'Create an account'}</button>
+ </form></main>`}
+
+function NewPassword({done}){
+ const [password,setPassword]=useState(''),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+ async function submit(e){e.preventDefault();setBusy(true);setMsg('');
+  try{await must(db.auth.updateUser({password}));alert('Password updated. You are now logged in.');done()}
+  catch(err){setMsg(err.message);setBusy(false)}}
+ return html`<main className="min-h-screen"><header className="court text-white px-5 pb-6"><h1 className="text-4xl font-black italic">SportMate</h1></header>
+ <form onSubmit=${submit} className="max-w-md mx-auto p-5 space-y-3">
+  <h2 className="text-xl font-bold">Create New Password</h2>
+  <input type="password" required minLength="6" autoComplete="new-password" aria-label="New password" placeholder="New password (6+ characters)" value=${password} onChange=${e=>setPassword(e.target.value)}/>
+  <p role="alert" className="text-sm text-rose-700">${msg}</p>
+  <button disabled=${busy} className=${primary+' w-full'}>Save new password</button>
+  <button type="button" className="w-full underline" onClick=${async()=>{await db.auth.signOut();done()}}>Cancel and log out</button>
+ </form></main>`}
+
+function Scores({game,scores,joined,uid,run,busy}){
+ const [open,setOpen]=useState(false),[text,setText]=useState(''),[edit,setEdit]=useState(null);
+ const add=async e=>{e.preventDefault();if(!text.trim())return;
+  if(await run(()=>must(db.from('scores').insert({game_id:game.id,match_summary:text.trim(),recorded_by:uid}))))setText('')};
+ const save=async()=>{if(!edit.text.trim())return;
+  if(await run(()=>must(db.from('scores').update({match_summary:edit.text.trim()}).eq('id',edit.id).select().single())))setEdit(null)};
+ return html`<div className="border-t mt-3 pt-1">
+ <button className="w-full flex justify-between items-center font-semibold" aria-expanded=${open} onClick=${()=>setOpen(!open)}>Match Scores (${scores.length})<${ChevronDown} className=${open?'rotate-180':''}/></button>
+ ${open&&html`<div className="space-y-2">
+  ${!scores.length&&html`<p className="text-sm text-slate-500">No results recorded yet.</p>`}
+  ${scores.map(s=>edit?.id===s.id?html`<div key=${s.id} className="space-y-1"><textarea aria-label="Edit score" value=${edit.text} onChange=${e=>setEdit({...edit,text:e.target.value})}/><div className="flex gap-2"><button disabled=${busy} className=${primary} onClick=${save}>Save score</button><button onClick=${()=>setEdit(null)}>Cancel</button></div></div>`
+   :html`<div key=${s.id} className="flex items-center gap-1 bg-slate-50 rounded-lg p-2"><p className="flex-1 break-words min-w-0">${s.match_summary}</p>${joined&&html`<button className="w-10" aria-label="Edit score" onClick=${()=>setEdit({id:s.id,text:s.match_summary})}><${Pencil} size=${18}/></button><button className="w-10 text-rose-700" aria-label="Delete score" disabled=${busy} onClick=${()=>confirm('Delete this score?')&&run(()=>must(db.from('scores').delete().eq('id',s.id).select().single()))}><${Trash2} size=${18}/></button>`}</div>`)}
+  ${joined?html`<form onSubmit=${add} className="space-y-2"><textarea required aria-label="New score" placeholder="Alex & Sam vs. Chris & Jo: 21-18, 19-21, 21-15" value=${text} onChange=${e=>setText(e.target.value)}/><button disabled=${busy} className=${primary}>Add score</button></form>`
+   :html`<p className="text-sm text-slate-600">Join this game to record or edit scores.</p>`}
+ </div>`}</div>`}
+
+function Card({game,regs,scores,weather,profile,uid,run,busy}){
+ const mine=regs.find(r=>r.user_id===uid),full=regs.length>=game.max_players,past=game.game_date<today();
+ const saved=profile.skills[game.sport]||'Beginner';
+ const [pick,setPick]=useState('');
+ const level=pick||saved;
+ const join=()=>run(async()=>{
+  const now=await must(db.from('registrations').select('user_id').eq('game_id',game.id));
+  if(now.some(r=>r.user_id===uid))return;
+  if(now.length>=game.max_players)throw new Error('This game just filled up.');
+  const p=await must(db.from('profiles').select('skills').eq('id',uid).single());
+  await must(db.from('registrations').insert({game_id:game.id,user_id:uid,player_name:profile.display_name,skill_level:pick||p.skills?.[game.sport]||'Beginner'}))});
+ const date=new Date(game.game_date+'T12:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+ return html`<article className="bg-white rounded-2xl border border-[#cfddd8] p-4">
+  <div className="flex justify-between gap-2"><h2 className="text-xl font-black">${game.sport}</h2><span className="font-bold text-right">${date}, ${game.game_time.slice(0,5)}</span></div>
+  <p className="flex gap-1 items-center break-words"><${MapPin} size=${16}/>${game.location}</p>
+  <p className="text-sm text-slate-600">Hosted by ${game.host_name}</p>
+  ${!past&&html`<p className="text-sm bg-sky-50 rounded-lg px-2 py-1 my-2">${weather?`Taipei: ${Math.round(weather.hi)}° / ${Math.round(weather.lo)}°C, rain ${weather.rain??'–'}%`:'Forecast not available for this date.'}</p>`}
+  <div className="flex justify-between items-center my-2"><strong>${regs.length} / ${game.max_players} Players</strong>${full&&html`<span className="bg-rose-700 text-white rounded-full px-3 text-sm font-bold">Full</span>`}</div>
+  <ul className="space-y-1 mb-3">${regs.map(r=>html`<li key=${r.id} className="flex justify-between gap-2"><span className="truncate">${r.player_name}${r.user_id===uid?' (you)':''}</span><${Badge} level=${r.skill_level}/></li>`)}</ul>
+  ${past?null:mine?html`<button disabled=${busy} className="w-full rounded-xl border border-rose-700 text-rose-700 font-semibold" onClick=${()=>run(()=>must(db.from('registrations').delete().eq('game_id',game.id).eq('user_id',uid)))}>Leave Game</button>`
+  :html`<div className="flex gap-2">${!full&&html`<${Select} label="Skill level for this game" value=${level} options=${LEVELS} onChange=${setPick}/>`}<button disabled=${busy||full} className=${primary+' whitespace-nowrap '+(full?'w-full':'')} onClick=${join}>${full?'Full':'Join Game'}</button></div>`}
+  <${Scores} game=${game} scores=${scores} joined=${!!mine} uid=${uid} run=${run} busy=${busy}/>
+ </article>`}
+
+function Main({user}){
+ const [data,setData]=useState({games:[],regs:[],scores:[]}),[profile,setProfile]=useState(null),[weather,setWeather]=useState({});
+ const [on,setOn]=useState(SPORTS),[past,setPast]=useState(false),[modal,setModal]=useState(''),[draft,setDraft]=useState({}),[err,setErr]=useState(''),[busy,setBusy]=useState(false);
+ const load=useCallback(async()=>{
+  setBusy(true);
+  try{
+   let p=await must(db.from('profiles').select('*').eq('id',user.id).maybeSingle());
+   if(!p)p=await must(db.from('profiles').upsert({id:user.id,display_name:user.user_metadata.display_name||user.email.split('@')[0],skills:user.user_metadata.skills||DEF}).select().single());
+   setProfile({...p,skills:{...DEF,...p.skills}});
+   let q=db.from('games').select('*');
+   q=past?q.lt('game_date',today()):q.gte('game_date',today());
+   const games=await must(q.order('game_date',{ascending:!past}).order('game_time',{ascending:!past}).limit(50));
+   const ids=games.map(g=>g.id);
+   const [regs,scores]=ids.length?await Promise.all(['registrations','scores'].map(t=>must(db.from(t).select('*').in('game_id',ids)))):[[],[]];
+   setData({games,regs,scores});setErr('');
+  }catch(e){setErr(e.message)}
+  setBusy(false)},[user.id,past]);
+ const forecast=useCallback(()=>fetch('https://api.open-meteo.com/v1/forecast?latitude=25.033&longitude=121.5654&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FTaipei&forecast_days=16')
+  .then(r=>r.json()).then(({daily:d})=>setWeather(Object.fromEntries(d.time.map((t,i)=>[t,{hi:d.temperature_2m_max[i],lo:d.temperature_2m_min[i],rain:d.precipitation_probability_max[i]}])))).catch(()=>{}),[]);
+ useEffect(()=>{load()},[load]);
+ useEffect(()=>{forecast()},[forecast]);
+ const run=async action=>{setBusy(true);setErr('');let ok=true,msg='';
+  try{await action()}catch(e){ok=false;msg=e.message}
+  await load();if(msg)setErr(msg);return ok};
+ const open=m=>{setErr('');setDraft(m==='host'?{sport:on[0]||SPORTS[0],game_date:today(),game_time:'19:00',location:'',max_players:'4'}:{name:profile.display_name,skills:profile.skills});setModal(m)};
+ const submit=async e=>{e.preventDefault();
+  const ok=await run(()=>modal==='host'
+   ?must(db.from('games').insert({...draft,location:draft.location.trim(),max_players:Number(draft.max_players),host_id:user.id,host_name:profile.display_name}))
+   :must(db.from('profiles').update({display_name:draft.name.trim(),skills:draft.skills}).eq('id',user.id).select().single()));
+  if(ok)setModal('')};
+ const set=k=>v=>setDraft(d=>({...d,[k]:v}));
+ const input=(k,type,label)=>html`<label className="block text-sm font-medium">${label}<input required type=${type} min=${type==='date'?today():undefined} value=${draft[k]} onChange=${e=>set(k)(e.target.value)}/></label>`;
+ const shown=data.games.filter(g=>on.includes(g.sport));
+ return html`<div>
+ <header className="court sticky top-0 z-10 text-white px-4 pb-3">
+  <div className="flex items-center gap-1 max-w-xl mx-auto"><h1 className="flex-1 text-2xl font-black italic">SportMate</h1>
+   <button className="w-10" aria-label="Refresh" disabled=${busy} onClick=${()=>{load();forecast()}}><${RefreshCw} className=${busy?'animate-spin':''}/></button>
+   <button className="flex items-center gap-1 px-2 text-sm font-semibold" disabled=${!profile} onClick=${()=>open('profile')}><${UserRound}/>My Skills</button>
+   <button className="w-10" aria-label="Log out" onClick=${()=>db.auth.signOut()}><${LogOut}/></button></div>
+  <div className="flex gap-2 overflow-x-auto max-w-xl mx-auto pt-2">${SPORTS.map(s=>html`<button key=${s} aria-pressed=${on.includes(s)} onClick=${()=>setOn(on.includes(s)?on.filter(a=>a!==s):[...on,s])} className=${'shrink-0 rounded-full px-4 border font-semibold text-sm '+(on.includes(s)?'bg-[#d8f23a] border-[#d8f23a] text-[#10231e]':'border-white/50')}>${s}</button>`)}</div>
+ </header>
+ <main className="max-w-xl mx-auto p-4 space-y-3" style=${{paddingBottom:'calc(env(safe-area-inset-bottom) + 96px)'}}>
+  <div className="grid grid-cols-2 gap-2">${[false,true].map(v=>html`<button key=${String(v)} className=${'rounded-xl font-semibold '+(past===v?'bg-white shadow':'')} onClick=${()=>setPast(v)}>${v?'Past games':'Upcoming'}</button>`)}</div>
+  ${err&&!modal&&html`<p role="alert" className="bg-rose-100 text-rose-900 rounded-lg p-3">${err}</p>`}
+  ${profile&&shown.map(g=>html`<${Card} key=${g.id} game=${g} regs=${data.regs.filter(r=>r.game_id===g.id)} scores=${data.scores.filter(s=>s.game_id===g.id)} weather=${weather[g.game_date]} profile=${profile} uid=${user.id} run=${run} busy=${busy}/>`)}
+  ${!busy&&!shown.length&&html`<p className="text-center py-10 text-slate-600">${!on.length?'Select a sport above to see games.':past?'No past games for these sports.':'No upcoming games yet. Host the first one.'}</p>`}
+ </main>
+ <button disabled=${!profile} onClick=${()=>open('host')} className=${primary+' fixed left-1/2 -translate-x-1/2 min-h-[52px] flex items-center gap-2 shadow-xl whitespace-nowrap'} style=${{bottom:'calc(env(safe-area-inset-bottom) + 16px)'}}><${Plus}/>Host a Game</button>
+ ${modal&&html`<${Modal} title=${modal==='host'?'Host a Game':'My Skills / Profile'} close=${()=>setModal('')}><form onSubmit=${submit} className="space-y-3">
+  ${modal==='host'?html`<label className="block text-sm font-medium">Sport<${Select} value=${draft.sport} options=${SPORTS} onChange=${set('sport')}/></label>
+   ${input('game_date','date','Date')}${input('game_time','time','Time (Taipei)')}${input('location','text','Court / Location')}
+   <label className="block text-sm font-medium">Max players<${Select} value=${draft.max_players} options=${['2','4','6','8']} onChange=${set('max_players')}/></label>`
+  :html`${input('name','text','Display name')}<${Skills} skills=${draft.skills} set=${set('skills')}/>`}
+  <p role="alert" className="text-sm text-rose-700">${err}</p>
+  <button disabled=${busy} className=${primary+' w-full'}>${modal==='host'?'Post game':'Save profile'}</button></form><//>`}
+ </div>`}
+
+function App(){
+ const [session,setSession]=useState(undefined),[recovery,setRecovery]=useState(recovering);
+ const done=()=>{recovering=false;store(false);history.replaceState(null,'',location.pathname);setRecovery(false)};
+ useEffect(()=>{onRecovery=setRecovery;if(recovering)setRecovery(true);
+  db.auth.getSession().then(({data})=>{if(!data.session&&recovering)done();setSession(data.session)});
+  const {data}=db.auth.onAuthStateChange((_,s)=>setSession(s));return()=>data.subscription.unsubscribe()},[]);
+ if(session===undefined)return html`<p className="p-10 text-center">Loading SportMate…</p>`;
+ if(recovery&&session)return html`<${NewPassword} done=${done}/>`;
+ return session?html`<${Main} key=${session.user.id} user=${session.user}/>`:html`<${Auth}/>`}
+createRoot(document.getElementById('root')).render(html`<${App}/>`);
+</script>
+</body>
+</html>
